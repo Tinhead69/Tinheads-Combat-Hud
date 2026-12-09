@@ -1,3 +1,8 @@
+## Versio 0.3.13
+
+Added support for shared containers module.  
+Any shared containers they have access to are also shown however they cannot use items within them. To do so they should move the item from the shared container to their own inventory and equip it.
+
 ## Version 0.3.11
 
 ### Added functionality to the checks wedge to include using tools that are present in the players inventory.
@@ -9,7 +14,7 @@ For example, breaking a stone with masons tools may require a strength check to 
 ### Added functionality to the action wedge to show containers and their contents.  
 
 Players can now access items stored in backpacks or bags of holding they carry in their inventory.
-Any shared containers they have access to are also shown however they cannot use items within them. To do so they should move the item from the shared container to their own inventory and equip it.
+
 
 ## Version 0.3.10
 
