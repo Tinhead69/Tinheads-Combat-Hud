@@ -13,29 +13,61 @@ import {
   sheetItemTooltip,
   t
 } from "./actor-options.mjs";
-import { canOpenHud, canResolveLocally } from "./permissions.mjs";
+import { canResolveLocally } from "./permissions.mjs";
 
 /**
- * Personal containers plus the designated party actor's shared containers.
- * Players with observer access can inspect shared contents, while only an
- * actor owner (or the GM) can activate items from that shared inventory.
+ * Personal containers plus containers exposed to this actor by the optional
+ * Shared Container module. Shared entries are visible to recipients, but only
+ * users who own the container's source actor can activate its contents.
  * @param {Actor} actor
  * @returns {Array<object>}
  */
 export function getContainerOptions(actor) {
-  const sources = [];
-  if (actor) sources.push({ actor, shared: false });
+  const options = [];
+  if (!actor) return options;
 
-  const party = designatedPartyActor();
-  if (party && party.id !== actor?.id && canOpenHud(party)) {
-    sources.push({ actor: party, shared: true });
+  const sharedModuleActive = !!game.modules?.get?.("shared-container")?.active;
+  const sources = new Map([[actor.uuid, { actor, shared: false }]]);
+
+  // Shared Container is optional. When enabled, mirror its shared-owner
+  // selection without requiring its internals or API to be present globally.
+  if (sharedModuleActive) {
+    const candidates = new Map();
+    for (const item of game.items ?? []) candidates.set(item.uuid, item);
+    for (const sourceActor of game.actors ?? []) {
+      for (const item of sourceActor.items ?? []) candidates.set(item.uuid, item);
+    }
+
+    for (const item of candidates.values()) {
+      if (item.pack || !item.visible || !isContainer(item) || !isSharedContainer(item)) continue;
+      const sourceActor = item.parent?.documentName === "Actor"
+        ? item.parent
+        : Array.from(game.actors ?? []).find(candidate => candidate.items?.get?.(item.id) === item);
+      if (!sourceActor) continue;
+
+      const ownerIds = getSharedOwnerIds(item);
+      const isSourceActor = sourceActor.id === actor.id;
+      if (!isSourceActor && !ownerIds.includes(actor.id)) continue;
+      if (containedBy(item)) continue;
+
+      sources.set(`${sourceActor.uuid}:${item.id}`, {
+        actor: sourceActor,
+        item,
+        shared: !isSourceActor
+      });
+    }
   }
 
-  const options = [];
-  for (const source of sources) {
-    for (const item of source.actor.items ?? []) {
+  for (const source of sources.values()) {
+    const sourceItems = source.item ? [source.item] : Array.from(source.actor.items ?? []);
+    for (const item of sourceItems) {
+      // Shared containers are listed through the module-aware path above, so
+      // they don't get duplicated in the character's personal container list.
+      if (!source.item && sharedModuleActive && isSharedContainer(item)) continue;
       if (!isContainer(item) || containedBy(item)) continue;
-      const name = source.shared
+
+      const shared = !!source.shared;
+      const name = shared
         ? t("Containers.SharedName", { name: item.name, party: source.actor.name })
         : item.name;
       options.push({
@@ -48,26 +80,17 @@ export function getContainerOptions(actor) {
         sourceActor: source.actor,
         sourceActorUuid: source.actor.uuid,
         containerDepth: 1,
-        shared: source.shared,
+        shared,
         canUse: canResolveLocally(source.actor),
         available: true,
         tooltip: {
           title: name,
-          description: source.shared ? t("Containers.SharedHint") : t("Containers.PersonalHint")
+          description: shared ? t("Containers.SharedHint") : t("Containers.PersonalHint")
         }
       });
     }
   }
   return options.sort((a, b) => a.name.localeCompare(b.name));
-}
-
-/** Return only the group actor explicitly designated as the dnd5e party. */
-function designatedPartyActor() {
-  const party = game.actors?.party;
-  if (!party) return null;
-  // Foundry/dnd5e expose this as an Actor; guard against non-document values
-  // so an unavailable party reference cannot break opening the combat HUD.
-  return party.documentName === "Actor" ? party : null;
 }
 
 /**
@@ -143,7 +166,24 @@ export function getContainerContentsOptions(containerOption) {
 }
 
 function isContainer(item) {
-  return item?.type === "container" || item?.system?.type?.value === "container";
+  return item?.type === "container"
+    || item?.system?.type?.value === "container"
+    || (item?.type === "loot" && !!item?.system?.container);
+}
+
+function isSharedContainer(item) {
+  return item?.getFlag?.("shared-container", "isShared")
+    ?? item?.flags?.["shared-container"]?.isShared
+    ?? false;
+}
+
+function getSharedOwnerIds(item) {
+  const owners = item?.getFlag?.("shared-container", "sharedOwners")
+    ?? item?.flags?.["shared-container"]?.sharedOwners
+    ?? [];
+  return Array.isArray(owners)
+    ? owners.map(owner => typeof owner === "string" ? owner : owner?.id).filter(Boolean)
+    : [];
 }
 
 function containedBy(item) {
