@@ -1,4 +1,4 @@
-## Versio 0.3.13
+## Version 0.3.13
 
 Added support for shared containers module.  
 Any shared containers they have access to are also shown however they cannot use items within them. To do so they should move the item from the shared container to their own inventory and equip it.
