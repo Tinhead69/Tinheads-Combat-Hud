@@ -14,7 +14,7 @@ import {
   shouldResolveLocally,
   socketlibModuleActive
 } from "./permissions.mjs";
-import { rollAbilityHudOption } from "./ability-checks.mjs";
+import { chooseToolAbility, rollAbilityHudOption } from "./ability-checks.mjs";
 import { grantDashMovement } from "./dash-movement.mjs";
 import { grantHelp } from "./help-action.mjs";
 import { castWarCasterSpell } from "./war-caster.mjs";
@@ -40,10 +40,15 @@ export async function resolveHudOption(option, ctx = {}) {
     return { closed: false, ok: false };
   }
 
-  const actor = ctx.actor
-    ?? option.actor
+  const actor = option.actor
     ?? option.item?.actor
+    ?? ctx.actor
     ?? null;
+
+  if (option.kind === "tool-check" && !option.abilityId) {
+    option.abilityId = await chooseToolAbility(actor, option);
+    if (!option.abilityId) return { closed: false, ok: false };
+  }
 
   const helpNeedsGM = option.basicId === "help" && !game.user?.isGM
     && Array.from(game.user?.targets ?? []).some(token => !token.actor?.isOwner);
@@ -74,7 +79,7 @@ export async function resolveHudOption(option, ctx = {}) {
   }
 
   try {
-    if (option.kind === "ability-check" || option.kind === "ability-save" || option.kind === "skill-check" || option.kind === "death-save") {
+    if (option.kind === "ability-check" || option.kind === "ability-save" || option.kind === "skill-check" || option.kind === "tool-check" || option.kind === "death-save") {
       await rollAbilityHudOption(actor, option);
       return { closed: true, ok: true };
     }
@@ -105,6 +110,7 @@ export function serializeResolveOption(option, actor) {
     img: option.img ?? null,
     abilityId: option.abilityId ?? null,
     skillId: option.skillId ?? null,
+    toolId: option.toolId ?? null,
     targetUuids: getSelectedTargetUuids(),
     requiresTarget: !!(option.requiresTarget
       ?? optionRequiresTarget(option.activity, option.item))
@@ -123,11 +129,12 @@ export async function executeResolvePayload(payload, ctx = {}) {
       : null);
   if (!actor) throw new Error(t("Notify.NoActor"));
 
-  if (payload.kind === "ability-check" || payload.kind === "ability-save" || payload.kind === "skill-check" || payload.kind === "death-save") {
+  if (payload.kind === "ability-check" || payload.kind === "ability-save" || payload.kind === "skill-check" || payload.kind === "tool-check" || payload.kind === "death-save") {
     await rollAbilityHudOption(actor, {
       kind: payload.kind,
       abilityId: payload.abilityId,
-      skillId: payload.skillId
+      skillId: payload.skillId,
+      toolId: payload.toolId
     });
     return { ok: true, closed: true };
   }

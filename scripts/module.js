@@ -12,7 +12,7 @@ import { registerReadyHooks } from "./data/ready-action.mjs";
 import { registerMainWedgeColours } from "./ui/wedge-colours.mjs";
 
 Hooks.once("init", () => {
-  registerMainWedgeColours(() => CombatHud.refreshMainWedgeColours());
+  registerMainWedgeColours(() => CombatHud.refreshWedgeColours());
   console.log(`${MODULE_ID} | Initializing Tinhead's Combat Hud`);
 });
 

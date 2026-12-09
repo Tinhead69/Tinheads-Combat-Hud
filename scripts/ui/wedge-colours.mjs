@@ -21,12 +21,32 @@ export function registerMainWedgeColours(onChange) {
   }
 }
 
-export function applyMainWedgeColour(wedge) {
-  const setting = MAIN_WEDGE_COLOURS[wedge.dataset.section];
-  const value = game.settings?.get(MODULE_ID, setting.key);
-  const colour = String(value?.css ?? value ?? "").trim().toLowerCase();
-  const custom = /^#[0-9a-f]{6}$/.test(colour) && colour !== setting.default;
-  wedge.toggleAttribute("data-custom-colour", custom);
-  if (custom) wedge.style.setProperty("--tch-main-wedge-colour", colour);
-  else wedge.style.removeProperty("--tch-main-wedge-colour");
+export function applyWedgeColours(root) {
+  for (const [section, setting] of Object.entries(MAIN_WEDGE_COLOURS)) {
+    const value = game.settings?.get(MODULE_ID, setting.key);
+    const colour = String(value?.css ?? value ?? "").trim().toLowerCase();
+    const custom = /^#[0-9a-f]{6}$/.test(colour) && colour !== setting.default;
+    const darker = `color-mix(in srgb, ${colour} 88%, black)`;
+    const lighter = `color-mix(in srgb, ${colour} 84%, white)`;
+    const palette = {
+      "custom-colour": colour,
+      art: translucent(colour, 76),
+      "art-hot": translucent(colour, 92),
+      nest: translucent(darker, 78),
+      "nest-hot": translucent(lighter, 90),
+      "nest-art": translucent(darker, 62),
+      "nest-art-hot": translucent(lighter, 78),
+      stroke: `color-mix(in srgb, ${colour} 55%, white)`,
+      "stroke-hot": `color-mix(in srgb, ${colour} 35%, white)`
+    };
+    for (const [shade, paint] of Object.entries(palette)) {
+      const property = `--tch-${section}-${shade}`;
+      if (custom) root.style.setProperty(property, paint);
+      else root.style.removeProperty(property);
+    }
+  }
+}
+
+function translucent(colour, opacity) {
+  return `color-mix(in srgb, ${colour} ${opacity}%, transparent)`;
 }

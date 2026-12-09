@@ -139,6 +139,20 @@ export function getChecksMenuOptions(actor) {
       }
     }
   ];
+  if (getToolOptions(actor).length) {
+    options.push({
+      id: "checks:tools",
+      kind: "checks-branch",
+      branch: "tools",
+      name: t("Checks.Tools"),
+      img: CHROME.check,
+      available: true,
+      tooltip: {
+        title: t("Checks.Tools"),
+        description: t("Checks.ToolsHint")
+      }
+    });
+  }
   if (!isMonsterActor(actor)) options.push(deathSaveOption(actor));
   return options;
 }
@@ -203,12 +217,99 @@ export function getSkillOptions(actor) {
 }
 
 /**
+ * Tool checks for tool items actually present in this actor's inventory.
+ * The system's tool roll applies ability modifiers, proficiency, expertise,
+ * active effects, and creates the standard dnd5e chat card.
+ * @param {Actor} actor
+ * @returns {Array<object>}
+ */
+export function getToolOptions(actor) {
+  const tools = actor?.system?.tools ?? {};
+  const items = Array.from(actor?.items ?? [])
+    .filter(item => item.type === "tool")
+    .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || String(a.name).localeCompare(String(b.name)));
+
+  return items.map(item => {
+    const toolId = toolIdForItem(item);
+    const data = toolId ? (tools[toolId] ?? {}) : {};
+    const proficiency = skillProficiency(data);
+    const itemLabel = String(item.name ?? "Tool");
+    const available = !!toolId && typeof actor?.rollToolCheck === "function";
+    return {
+      id: `tool:${item.id}`,
+      kind: "tool-check",
+      name: itemLabel,
+      img: itemArtwork(item) || CHROME.check,
+      item,
+      toolId,
+      proficiency,
+      available,
+      reason: available ? null : t("Checks.ToolUnavailable", { tool: itemLabel }),
+      tooltip: {
+        title: itemLabel,
+        description: proficiency
+          ? t("Checks.ToolHintProficient", { rank: t(proficiency === "expertise" ? "Checks.Expertise" : "Checks.Proficient") })
+          : t("Checks.ToolHint")
+      }
+    };
+  });
+}
+
+/**
+ * Prompt for the ability the DM called for before rolling a tool check.
+ * @param {Actor} actor
+ * @param {object} option
+ * @returns {Promise<string|null>}
+ */
+export async function chooseToolAbility(actor, option) {
+  if (typeof Dialog !== "function") throw new Error("Foundry Dialog unavailable");
+  const options = ABILITY_IDS.map(id => {
+    const mod = actor?.system?.abilities?.[id]?.mod;
+    const suffix = Number.isFinite(Number(mod)) ? ` (${Number(mod) >= 0 ? "+" : ""}${Number(mod)})` : "";
+    return `<option value="${id}">${escapeHtml(abilityLabel(id))}${suffix}</option>`;
+  }).join("");
+  const content = `<form><div class="form-group"><label>${escapeHtml(t("Checks.Ability"))}</label><select name="ability">${options}</select></div></form>`;
+
+  return new Promise(resolve => {
+    let settled = false;
+    const finish = value => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+    new Dialog({
+      title: t("Checks.ToolDialogTitle", { tool: option?.name ?? "" }),
+      content,
+      buttons: {
+        roll: {
+          icon: '<i class="fa-solid fa-dice-d20"></i>',
+          label: t("Checks.Roll"),
+          callback: html => {
+            const root = html?.[0] ?? html;
+            finish(root?.querySelector?.('[name="ability"]')?.value ?? null);
+          }
+        },
+        cancel: { label: t("ReadyAction.Cancel"), callback: () => finish(null) }
+      },
+      default: "roll",
+      close: () => finish(null)
+    }).render(true);
+  });
+}
+
+/**
  * Call dnd5e roll helpers with 3.x/4.x compatibility.
  * @param {Actor} actor
  * @param {object} option ability-check | ability-save | skill-check | death-save
  */
 export async function rollAbilityHudOption(actor, option) {
   if (!actor) throw new Error("Missing actor or ability for roll");
+
+  if (option?.kind === "tool-check") {
+    if (!option.toolId || !option.abilityId) throw new Error("Missing tool or ability for roll");
+    if (typeof actor.rollToolCheck !== "function") throw new Error("Actor.rollToolCheck unavailable");
+    return actor.rollToolCheck({ tool: option.toolId, ability: option.abilityId });
+  }
 
   if (option?.kind === "skill-check") {
     if (!option.skillId) throw new Error("Missing skill for roll");
@@ -387,6 +488,37 @@ function skillProficiency(skill) {
   const rank = Number(raw);
   if (!Number.isFinite(rank) || rank < 1) return null;
   return rank >= 2 ? "expertise" : "proficient";
+}
+
+function toolIdForItem(item) {
+  const configured = globalThis.CONFIG?.DND5E?.tools ?? {};
+  const normalize = value => String(value ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const ids = [
+    item?.system?.type?.baseItem,
+    item?.system?.identifier,
+    item?.identifier,
+    item?.system?.toolId,
+    item?.system?.type?.value
+  ].filter(value => typeof value === "string" && value);
+  for (const candidate of ids) {
+    if (Object.hasOwn(configured, candidate)) return candidate;
+  }
+
+  const name = normalize(item?.name);
+  for (const [id, cfg] of Object.entries(configured)) {
+    const label = typeof cfg?.label === "string" ? (game.i18n?.localize?.(cfg.label) || cfg.label) : "";
+    if (name && (name === normalize(label) || name === normalize(id))) return id;
+  }
+  return null;
+}
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
 }
 
 function skillHint(mod, proficiency, abilityName) {
