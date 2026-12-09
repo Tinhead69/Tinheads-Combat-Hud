@@ -264,9 +264,7 @@ export function getToolOptions(actor) {
 export async function chooseToolAbility(actor, option) {
   if (typeof Dialog !== "function") throw new Error("Foundry Dialog unavailable");
   const options = ABILITY_IDS.map(id => {
-    const mod = actor?.system?.abilities?.[id]?.mod;
-    const suffix = Number.isFinite(Number(mod)) ? ` (${Number(mod) >= 0 ? "+" : ""}${Number(mod)})` : "";
-    return `<option value="${id}">${escapeHtml(abilityLabel(id))}${suffix}</option>`;
+    return `<option value="${id}">${escapeHtml(abilityLabel(id))}</option>`;
   }).join("");
   const content = `<form><div class="form-group"><label>${escapeHtml(t("Checks.Ability"))}</label><select name="ability">${options}</select></div></form>`;
 

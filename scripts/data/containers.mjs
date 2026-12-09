@@ -26,7 +26,7 @@ export function getContainerOptions(actor) {
   const sources = [];
   if (actor) sources.push({ actor, shared: false });
 
-  const party = game.actors?.party ?? null;
+  const party = designatedPartyActor();
   if (party && party.id !== actor?.id && canOpenHud(party)) {
     sources.push({ actor: party, shared: true });
   }
@@ -59,6 +59,15 @@ export function getContainerOptions(actor) {
     }
   }
   return options.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Return only the group actor explicitly designated as the dnd5e party. */
+function designatedPartyActor() {
+  const party = game.actors?.party;
+  if (!party) return null;
+  // Foundry/dnd5e expose this as an Actor; guard against non-document values
+  // so an unavailable party reference cannot break opening the combat HUD.
+  return party.documentName === "Actor" ? party : null;
 }
 
 /**
