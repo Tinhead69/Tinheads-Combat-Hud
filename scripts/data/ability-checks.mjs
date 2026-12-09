@@ -3,7 +3,7 @@
  * Uses dnd5e Actor roll helpers — never invents modifiers.
  */
 
-import { t } from "./actor-options.mjs";
+import { itemArtwork, t } from "./actor-options.mjs";
 import { isMonsterActor } from "./monster-hud.mjs";
 import { CHROME } from "./module-icons.mjs";
 
