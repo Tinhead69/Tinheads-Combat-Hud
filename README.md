@@ -1,5 +1,17 @@
 # Tinhead's Combat HUD
 
+## Requirements
+
+Foundry v14.371
+D&D 6.0.0
+SocketLib
+
+Additional Features
+
+Shared Containers
+
+## Description
+
 This is a nested radial Combat HUD for **Foundry VTT v14** and **dnd5e 6.0.0+**. dnd5e 6.0.0 and requires Foundry 14.367 or later. It lets players or the DM view all actor or NPC actions, reactions, bonus actions, and skill checks in an easy-to-view way, without opening the character sheet every time.  Clicking a function on the Combat Hud, hands off any rolls to either Midi-QOL or the inbuilt functions of Foundry.
 
 It is not accessible when the game is paused.
