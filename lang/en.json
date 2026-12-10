@@ -142,6 +142,17 @@
       "SharedName": "{name} (shared)",
       "SharedHint": "Shared container. Items are view-only unless you own the container's source actor.",
       "NestedHint": "Open this nested container's contents.",
+      "CategoryHint": "Browse {name} in this shared container.",
+      "Groups": {
+        "Potions": "Potions",
+        "Scrolls": "Spell Scrolls",
+        "Consumables": "Other Consumables",
+        "Equipment": "Equipment",
+        "Weapons": "Weapons",
+        "Tools": "Tools",
+        "Containers": "Containers",
+        "Other": "Other Items"
+      },
       "ReadOnly": "This shared container is view-only for you.",
       "NotUsableInCombat": "This item cannot be activated from the combat HUD.",
       "Empty": "No containers available",
