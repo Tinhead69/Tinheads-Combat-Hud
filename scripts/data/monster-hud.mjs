@@ -111,6 +111,7 @@ export function getMonsterAttackOptions(actor, activation) {
   if (wanted === "reaction") {
     ensureOpportunityAttack(options);
     ensureLegendaryResistance(actor, options);
+    if (monsterOffersCastSpell(actor, "reaction")) options.push(monsterCastHub("reaction"));
   }
   return options;
 }
@@ -602,7 +603,7 @@ function hostsLegendaryOrLair(item) {
 }
 
 /**
- * The stat-block intro ("The dragon can take 3 legendary actions…"), not an action.
+ * The stat-block intro ("The dragon can take 3 legendary actions."), not an action.
  * @param {Item} item
  * @returns {boolean}
  */
@@ -772,7 +773,7 @@ function monsterLegendaryResistanceOption(actor) {
     available,
     reason: available ? "" : t("LegendaryResistance.NoneLeft"),
     tooltip: {
-      title: usesLabel ? `${t("LegendaryResistance.Label")} · ${usesLabel}` : t("LegendaryResistance.Label"),
+      title: usesLabel ? `${t("LegendaryResistance.Label")} � ${usesLabel}` : t("LegendaryResistance.Label"),
       description: t("LegendaryResistance.Hint")
     }
   };
@@ -825,3 +826,4 @@ function monsterAttackLabel(item, activity) {
   if (generic) return itemName || activityOptionName(item, activity);
   return activityOptionName(item, activity);
 }
+

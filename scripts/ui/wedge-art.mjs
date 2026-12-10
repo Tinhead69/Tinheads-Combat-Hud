@@ -1,6 +1,6 @@
 /**
  * Clipped image fills for annular wedges.
- * Art sits under the translucent economy color tint — colors stay the identity.
+ * Art sits under the translucent economy color tint - colors stay the identity.
  */
 
 import { wedgeImageFrame } from "./radial-geometry.mjs";
@@ -106,6 +106,5 @@ export function appendDiscArt(parentG, cfg) {
   return img;
 }
 
-/** @deprecated alias — hub uses circular clip */
-export const appendHubArt = appendDiscArt;
+
 

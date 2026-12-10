@@ -4,13 +4,13 @@
  */
 
 export const VIEWPORT_MARGIN = 14;
-/** Movement past this (px) before hub pointerdown becomes a drag, not End Turn. */
+/** Movement past this distance starts dragging. */
 export const DRAG_THRESHOLD_PX = 6;
 
 const STORAGE_KEY = "tinheads-combat-hud:hud-center";
 
 /**
- * Outermost ring radius for the current nest depth (SVG units ≈ CSS px at 1:1).
+ * Outermost ring radius for the current nest depth (SVG units ~ CSS px at 1:1).
  * @param {object} state CombatHud.state
  * @param {object} rings RINGS constants
  */
@@ -29,6 +29,15 @@ export function contentOuterRadius(state, rings) {
     return rings.flatOuter;
   }
   if (state.section !== "action") return rings.mainOuter;
+
+  if (state.containersOpen) {
+    if (!state.activeContainer) return rings.nest1Outer;
+    let depth = (state.activeContainer.containerDepth ?? 1) + 2;
+    if (state.activeContainerCategory) depth += 1;
+    if (depth <= 2) return rings.nest1Outer;
+    if (depth === 3) return rings.nest2Outer;
+    return rings.nest3Outer ?? rings.nest2Outer;
+  }
 
   let depth = 1;
   if (state.attackOpen || state.readyOpen || state.otherOpen || state.abilitiesOpen || state.legendaryOpen || state.useItem) depth = 2;
@@ -50,7 +59,7 @@ export function contentOuterRadius(state, rings) {
  * @param {number} x
  * @param {number} y
  * @param {number} radius
- * @param {{ width?: number, height?: number, margin?: number }} [opts]
+ * @param {{ width?: number, height?: number, margin?: number, topClearance?: number }} [opts]
  */
 export function clampHudCenter(x, y, radius, opts = {}) {
   const margin = opts.margin ?? VIEWPORT_MARGIN;
@@ -60,8 +69,8 @@ export function clampHudCenter(x, y, radius, opts = {}) {
   // If the radial is wider than the viewport, pin to center on that axis.
   const minX = pad;
   const maxX = width - pad;
-  const minY = pad;
   const maxY = height - pad;
+  const minY = pad + Math.min(opts.topClearance ?? 0, Math.max(0, maxY - pad));
   return {
     x: minX > maxX ? width / 2 : Math.min(maxX, Math.max(minX, x)),
     y: minY > maxY ? height / 2 : Math.min(maxY, Math.max(minY, y))
@@ -118,3 +127,4 @@ export function defaultHudCenter() {
   const height = typeof window !== "undefined" ? window.innerHeight : 720;
   return { x: width / 2, y: height / 2 };
 }
+

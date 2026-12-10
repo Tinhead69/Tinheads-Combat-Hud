@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <title>Radial combat menu</title>
+  <defs>
+    <path id="sword" d="M0 -8.1 1.16 -6.4 0.85 -3.55H1.9V-2.4H0.64V-1.55H-0.64V-2.4H-1.9V-3.55H-0.85L-1.16 -6.4Z"/>
+    <mask id="sword-clearance" maskUnits="userSpaceOnUse" x="0" y="0" width="16" height="16" style="mask-type:luminance">
+      <rect width="16" height="16" fill="#fff"/>
+      <use href="#sword" transform="translate(8.7 9.1) rotate(-35)" fill="#000" stroke="#000" stroke-width="1" stroke-linejoin="round"/>
+    </mask>
+  </defs>
+  <path d="M1.75 8.55 A6.95 6.95 0 0 1 2.84 5.38 M3.59 4.43 A6.95 6.95 0 0 1 5.96 2.77 M7.11 2.39 A6.95 6.95 0 0 1 10.48 2.45" fill="none" stroke="#fff" stroke-width="3"/>
+  <path d="M4.206 8.388 A4.55 4.55 0 0 1 7.988 4.606 M9.412 4.606 A4.55 4.55 0 0 1 13.194 8.388 M13.194 9.812 A4.55 4.55 0 0 1 9.412 13.594 M7.988 13.594 A4.55 4.55 0 0 1 4.206 9.812" fill="none" stroke="#fff" stroke-width="3" mask="url(#sword-clearance)"/>
+  <circle cx="8.7" cy="9.1" r="1.25" fill="#ddd"/>
+  <use href="#sword" transform="translate(8.7 9.1) rotate(-35)" fill="#fff"/>
+</svg>
+

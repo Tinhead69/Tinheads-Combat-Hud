@@ -25,11 +25,15 @@ import {
 import {
   getChecksMenuOptions,
   getSavingThrowOptions,
-  getSkillOptions
+  getSkillOptions,
+  getToolOptions
 } from "../data/ability-checks.mjs";
+import { getContainerContentsOptions, getContainerOptions } from "../data/containers.mjs";
 import { getSpecialWeaponOptions } from "../data/weapon-abilities.mjs";
 import { getMonsterAttackNestOptions, getMonsterAttackOptions, getMonsterFeatureOptions, getMonsterLegendaryOptions, getMonsterOpportunityAttacks, getMonsterSpellGroups, isMonsterActor } from "../data/monster-hud.mjs";
 import { resolveHudOption } from "../data/resolve.mjs";
+import { readyHudOption } from "../data/ready-action.mjs";
+import { getWarCasterSpellOptions } from "../data/war-caster.mjs";
 import {
   centerArcOnIndex,
   mainSectionAngles,
@@ -40,11 +44,13 @@ import {
   wedgeAnchor,
   weightedArcSegments
 } from "./radial-geometry.mjs";
-import { appendHubArt, appendWedgeArt } from "./wedge-art.mjs";
+import { appendDiscArt, appendWedgeArt } from "./wedge-art.mjs";
 import { applyIconPalette } from "./icon-color.mjs";
+import { applyWedgeColours } from "./wedge-colours.mjs";
 import { appendWedgeText, wedgeTextLayout } from "./wedge-text.mjs";
 import {
   DRAG_THRESHOLD_PX,
+  VIEWPORT_MARGIN,
   clampHudCenter,
   contentOuterRadius,
   defaultHudCenter,
@@ -69,6 +75,7 @@ function nextClipId(prefix = "tch-clip") {
 export const SIZE = 760;
 const CX = SIZE / 2;
 const CY = SIZE / 2;
+const END_TURN_TOOLTIP_GAP = 10;
 /** How long the open ring stays up after the pointer slips off it. */
 const COLLAPSE_DELAY_MS = 500;
 /** Radial thickness of every wedge, main sections included. */
@@ -122,7 +129,7 @@ let activeHud = null;
 
 function wedgeCaption(entry) {
   if (!entry) return "";
-  if (entry.usesLabel) return `${entry.name} · ${entry.usesLabel}`;
+  if (entry.usesLabel) return `${entry.name} � ${entry.usesLabel}`;
   return entry.label || entry.name || "";
 }
 
@@ -148,6 +155,10 @@ export class CombatHud {
    */
   constructor(actor, tokenDoc = null) {
     this.actor = actor;
+    this.keepOpen = false;
+    try {
+      this.keepOpen = globalThis.localStorage?.getItem(this._keepOpenStorageKey()) === "true";
+    } catch (_) { /* Storage may be unavailable. */ }
     this.tokenDoc = tokenDoc;
     this.root = null;
     this.stage = null;
@@ -164,9 +175,12 @@ export class CombatHud {
       spellEconomy: "action",
       useItem: false,
       useItemGroup: null,  // potion | scroll nest inside Use Item
+      containersOpen: false,
+      activeContainer: null,
+      activeContainerCategory: null,
       weaponNestId: null,  // special weapon: its attack plus abilities
       useAbility: false,   // weapon ability modes nest open
-      featureNestId: null, // multi-mode class feature (Channel Divinity, …)
+      featureNestId: null, // multi-mode class feature (Channel Divinity, .)
       checksBranch: null,  // saves | skills nest under Checks
       spellLevel: null,    // number | null
       collapseTimer: null
@@ -176,6 +190,7 @@ export class CombatHud {
     this._onKeyDown = this._onKeyDown.bind(this);
     this._onActorUpdate = this._onActorUpdate.bind(this);
     this._onCombatUpdate = this._onCombatUpdate.bind(this);
+    this._onPauseGame = this._onPauseGame.bind(this);
   }
 
   /**
@@ -183,6 +198,7 @@ export class CombatHud {
    * @returns {CombatHud|null}
    */
   static openForToken(tokenLike) {
+    if (game.paused) return null;
     const actor = actorFromToken(tokenLike);
     if (!actor || !canUseActor(actor)) {
       ui.notifications.warn(t("Notify.NoActor"));
@@ -196,6 +212,7 @@ export class CombatHud {
    * @param {TokenDocument|null} tokenDoc
    */
   static openForActor(actor, tokenDoc = null) {
+    if (game.paused) return null;
     if (activeHud) activeHud.close();
     const hud = new CombatHud(actor, tokenDoc);
     hud.render();
@@ -207,15 +224,21 @@ export class CombatHud {
     if (activeHud) activeHud.close();
   }
 
+  static refreshWedgeColours() {
+    if (activeHud?.root) applyWedgeColours(activeHud.root);
+  }
+
   render() {
+    if (game.paused) return;
     this.root = document.createElement("div");
     this.root.className = "tch-root";
+    applyWedgeColours(this.root);
     this.root.dataset.tchHud = "1";
 
     const backdrop = document.createElement("div");
     backdrop.className = "tch-backdrop";
     backdrop.addEventListener("pointerdown", () => {
-      if (this._drag?.active) return;
+      if (this._drag?.active || this.keepOpen) return;
       this.close();
     });
     this.root.appendChild(backdrop);
@@ -223,6 +246,39 @@ export class CombatHud {
     this.stage = document.createElement("div");
     this.stage.className = "tch-stage";
     this.root.appendChild(this.stage);
+
+    const controls = document.createElement("div");
+    controls.className = "tch-controls";
+    this.controls = controls;
+    const grip = document.createElement("button");
+    grip.type = "button";
+    grip.className = "tch-controls-grip";
+    grip.textContent = "?";
+    grip.title = t("Controls.Drag");
+    grip.setAttribute("aria-label", t("Controls.Drag"));
+    grip.addEventListener("pointerdown", event => {
+      if (event.button === 0) this._beginDragGesture(event, "controls");
+    });
+    controls.addEventListener("pointerdown", event => {
+      if (event.target === controls && event.button === 0) this._beginDragGesture(event, "controls");
+    });
+    const label = document.createElement("label");
+    const keepOpen = document.createElement("input");
+    keepOpen.type = "checkbox";
+    keepOpen.checked = this.keepOpen;
+    keepOpen.addEventListener("change", () => this._setKeepOpen(keepOpen.checked));
+    label.append(keepOpen, document.createTextNode(t("Controls.KeepOpen")));
+    label.title = t("Controls.KeepOpenHint");
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "tch-close";
+    close.textContent = "�";
+    close.title = t("Controls.Close");
+    close.setAttribute("aria-label", t("Controls.Close"));
+    close.addEventListener("click", () => this.close());
+    controls.append(grip, label, close);
+    this.root.appendChild(controls);
+    this.root.classList.toggle("tch-root--keep-open", this.keepOpen);
 
     this.svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     this.svg.classList.add("tch-radial");
@@ -234,6 +290,7 @@ export class CombatHud {
       if (!this.tooltipEl?.hidden) this._positionTooltip(ev);
     });
     this.stage.appendChild(this.svg);
+    this._renderEndTurnButton();
 
     this.tooltipEl = document.createElement("div");
     this.tooltipEl.className = "tch-tooltip";
@@ -241,12 +298,19 @@ export class CombatHud {
     this.root.appendChild(this.tooltipEl);
 
     document.body.appendChild(this.root);
+    try {
+      const savedControls = JSON.parse(globalThis.localStorage?.getItem(this._controlsStorageKey()) ?? "null");
+      if (Number.isFinite(savedControls?.x) && Number.isFinite(savedControls?.y)) {
+        this._placeControls(savedControls.x, savedControls.y);
+      }
+    } catch (_) { /* Use the default position if storage is unavailable. */ }
     window.addEventListener("keydown", this._onKeyDown);
     window.addEventListener("resize", this._onResize);
     Hooks.on("updateActor", this._onActorUpdate);
     Hooks.on("updateItem", this._onActorUpdate);
     Hooks.on("updateCombat", this._onCombatUpdate);
     Hooks.on("deleteCombat", this._onCombatUpdate);
+    Hooks.on("pauseGame", this._onPauseGame);
 
     const saved = loadHudPosition();
     this.position = saved ? { ...saved } : defaultHudCenter();
@@ -267,16 +331,59 @@ export class CombatHud {
     Hooks.off("updateItem", this._onActorUpdate);
     Hooks.off("updateCombat", this._onCombatUpdate);
     Hooks.off("deleteCombat", this._onCombatUpdate);
+    Hooks.off("pauseGame", this._onPauseGame);
     this.hideTooltip();
     this.root?.remove();
     this.root = null;
     this.stage = null;
+    this.endTurnButton = null;
+    this.controls = null;
     if (activeHud === this) activeHud = null;
+  }
+
+  _keepOpenStorageKey() {
+    return `tinheads-combat-hud.keepOpen.${game.world?.id ?? "world"}.${game.user?.id ?? "user"}`;
+  }
+
+  _controlsStorageKey() {
+    return `${this._keepOpenStorageKey()}.controlsPosition`;
+  }
+
+  _placeControls(x, y, persist = false) {
+    if (!this.controls) return;
+    const rect = this.controls.getBoundingClientRect();
+    const margin = 8;
+    const position = {
+      x: Math.max(margin, Math.min(x, window.innerWidth - rect.width - margin)),
+      y: Math.max(margin, Math.min(y, window.innerHeight - rect.height - margin))
+    };
+    Object.assign(this.controls.style, {
+      left: `${position.x}px`, top: `${position.y}px`, right: "auto"
+    });
+    if (persist) {
+      try {
+        globalThis.localStorage?.setItem(this._controlsStorageKey(), JSON.stringify(position));
+      } catch (_) { /* Moving the controls still works without storage. */ }
+    }
+  }
+
+  _setKeepOpen(value) {
+    this.keepOpen = !!value;
+    this.root?.classList.toggle("tch-root--keep-open", this.keepOpen);
+    try {
+      globalThis.localStorage?.setItem(this._keepOpenStorageKey(), String(this.keepOpen));
+    } catch (_) { /* Keep working when storage is unavailable. */ }
+  }
+
+  _onPauseGame(paused) {
+    if (paused) this.close();
   }
 
   _onResize() {
     if (!this.root) return;
     this._clampToViewport(true);
+    const rect = this.controls?.getBoundingClientRect();
+    if (rect) this._placeControls(rect.left, rect.top, true);
   }
 
   _onKeyDown(event) {
@@ -302,6 +409,7 @@ export class CombatHud {
   _draw() {
     if (!this.svg) return;
     this._redrawing = true;
+    this._containerOptionsForDraw = null;
     this.svg.replaceChildren();
     _clipSeq = 0;
 
@@ -312,6 +420,7 @@ export class CombatHud {
     this._drawGrabRing();
     this._drawMainRing();
     this._drawHub();
+    this.endTurnButton?.setAttribute("aria-disabled", String(!getEndTurnState(this._endTurnSubject()).enabled));
 
     if (isMonsterActor(this.actor) && (this.state.section === "action" || this.state.section === "bonus" || this.state.section === "reaction")) {
       if (this.state.section !== "action") {
@@ -319,16 +428,12 @@ export class CombatHud {
         this.state.abilitiesOpen = false;
         this.state.legendaryOpen = false;
       }
-      if (this.state.section !== "action" && this.state.section !== "bonus") {
-        this.state.castSpell = false;
-        this.state.spellLevel = null;
-      }
       if (this.state.section !== "reaction") this.state.opportunityOpen = false;
       this._drawMonsterAttackRing(this.state.section);
       if (this.state.section === "action" && this.state.attackOpen) {
         this._drawMonsterAttackNest();
       }
-      if ((this.state.section === "action" || this.state.section === "bonus") && this.state.castSpell) {
+      if (this.state.castSpell) {
         this._drawMonsterSpellNest();
       }
       if (this.state.section === "action" && this.state.abilitiesOpen) {
@@ -346,6 +451,10 @@ export class CombatHud {
       else if (this.state.attackOpen) this._drawAttackNest(2);
       else if (this.state.otherOpen) this._drawOtherNest(2);
       else if (this.state.abilitiesOpen) this._drawAbilitiesNest(2);
+      else if (this.state.containersOpen) {
+        this._drawContainerRing();
+        if (this.state.activeContainer) this._drawContainerContentsRing();
+      }
       else if (this.state.useItem) {
         this._drawUseItemRing();
         if (this.state.useItemGroup) this._drawUseItemGroupRing();
@@ -362,6 +471,7 @@ export class CombatHud {
       this._drawChecksMenu();
       if (this.state.checksBranch === "saves") this._drawSavingThrowRing();
       else if (this.state.checksBranch === "skills") this._drawSkillRing();
+      else if (this.state.checksBranch === "tools") this._drawToolRing();
     } else if (this.state.section === "bonus") {
       this._drawEconomyRing("bonus");
       if (this.state.featureNestId) this._drawFeatureModeRing();
@@ -386,7 +496,7 @@ export class CombatHud {
       }
     }
 
-    // Nests change the occupied radius — keep arcs on-screen.
+    // Nests change the occupied radius - keep arcs on-screen.
     this._clampToViewport(true);
     this._redrawing = false;
   }
@@ -420,19 +530,20 @@ export class CombatHud {
   }
 
   /**
-   * Hub / grab-ring drag: movement past DRAG_THRESHOLD_PX relocates the HUD;
-   * a click with no drag on the hub fires End Turn.
+   * Drag the radial or the separate Keep open controls.
    * @param {PointerEvent} event
-   * @param {"hub"|"grab"} source
+   * @param {"grab"|"controls"} source
+   * @param {Function} [onDragStart]
    */
-  _beginDragGesture(event, source) {
+  _beginDragGesture(event, source, onDragStart) {
     event.stopPropagation();
     event.preventDefault();
     this._endDragListeners();
 
     const startX = event.clientX;
     const startY = event.clientY;
-    const origin = { ...this.position };
+    const controlsRect = source === "controls" ? this.controls?.getBoundingClientRect() : null;
+    const origin = controlsRect ? { x: controlsRect.left, y: controlsRect.top } : { ...this.position };
     let dragging = false;
 
     const onMove = (ev) => {
@@ -440,10 +551,15 @@ export class CombatHud {
       const dy = ev.clientY - startY;
       if (!dragging && Math.hypot(dx, dy) >= DRAG_THRESHOLD_PX) {
         dragging = true;
+        onDragStart?.();
         this.root?.classList.add("tch-root--dragging");
         this.hideTooltip();
       }
       if (!dragging) return;
+      if (source === "controls") {
+        this._placeControls(origin.x + dx, origin.y + dy);
+        return;
+      }
       this.position = { x: origin.x + dx, y: origin.y + dy };
       this._clampToViewport();
     };
@@ -452,15 +568,19 @@ export class CombatHud {
       const wasDragging = dragging;
       this._endDragListeners();
       if (wasDragging) {
+        if (source === "controls") {
+          const rect = this.controls?.getBoundingClientRect();
+          if (rect) this._placeControls(rect.left, rect.top, true);
+          return;
+        }
         this._clampToViewport(true);
         await saveHudPosition(this.position.x, this.position.y);
         return;
       }
-      if (source === "hub") await this._onEndTurnClick();
     };
 
     this._drag = { active: false, onMove, onUp };
-    // Mark active only once movement starts — backdrop still works for clicks.
+    // Mark active only once movement starts - backdrop still works for clicks.
     const wrapMove = (ev) => {
       onMove(ev);
       if (dragging && this._drag) this._drag.active = true;
@@ -472,6 +592,10 @@ export class CombatHud {
   }
 
   async _onEndTurnClick() {
+    if (game.paused) {
+      this.close();
+      return;
+    }
     const endTurn = getEndTurnState(this._endTurnSubject());
     if (!endTurn.enabled) {
       ui.notifications.warn(endTurn.reason || t("EndTurn.Unavailable"));
@@ -479,19 +603,20 @@ export class CombatHud {
     }
     try {
       await endCombatTurn(this._endTurnSubject());
-      this.close();
+      if (!this.keepOpen) this.close();
+      else if (this.root) this._draw();
     } catch (err) {
       console.error("Tinhead's Combat Hud | end turn failed", err);
       ui.notifications.warn(err?.message || t("EndTurn.Unavailable"));
     }
   }
 
-  /** Thin ring between hub and main wedges — dedicated drag affordance. */
+  /** Thin ring between hub and main wedges - dedicated drag affordance. */
   _drawGrabRing() {
     const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
     g.classList.add("tch-grab");
     g.setAttribute("aria-label", t("Drag.Handle"));
-    // Two half-annuli (full 360° path can degenerate in SVG arc flags).
+    // Two half-annuli (full 360� path can degenerate in SVG arc flags).
     for (const [start, end] of [[0, 180], [180, 360]]) {
       const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
       path.classList.add("tch-grab__ring");
@@ -523,6 +648,9 @@ export class CombatHud {
     this.state.spellEconomy = "action";
     this.state.useItem = false;
     this.state.useItemGroup = null;
+    this.state.containersOpen = false;
+    this.state.activeContainer = null;
+    this.state.activeContainerCategory = null;
     this.state.weaponNestId = null;
     this.state.useAbility = false;
     this.state.featureNestId = null;
@@ -533,6 +661,8 @@ export class CombatHud {
     const state = this.state;
     return [
       state.attackOpen, state.readyOpen, state.otherOpen, state.abilitiesOpen, state.useItem, state.useItemGroup,
+      state.containersOpen, state.activeContainer?.sourceActorUuid, state.activeContainer?.containerId,
+      state.activeContainerCategory,
       state.castSpell, state.spellEconomy, state.weaponNestId, state.featureNestId, state.spellLevel
     ].join("|");
   }
@@ -552,6 +682,9 @@ export class CombatHud {
       this.state.otherOpen = kind === "other";
       this.state.abilitiesOpen = kind === "abilities";
       this.state.useItem = kind === "useItem";
+      this.state.containersOpen = kind === "containers";
+      this.state.activeContainer = null;
+      this.state.activeContainerCategory = null;
       this.state.castSpell = kind === "cast";
       if (kind === "cast") this.state.spellEconomy = entry.economy || "action";
       this.state.weaponNestId = null;
@@ -584,6 +717,7 @@ export class CombatHud {
   _isNestHub(entry) {
     return entry?.kind === "cast"
       || entry?.kind === "useItem"
+      || entry?.kind === "containers"
       || entry?.kind === "attack"
       || entry?.kind === "ready"
       || entry?.kind === "abilities"
@@ -624,6 +758,7 @@ export class CombatHud {
     return (entry.kind === "ready" && this.state.readyOpen)
       || (entry.kind === "cast" && this.state.castSpell)
       || (entry.kind === "useItem" && this.state.useItem)
+      || (entry.kind === "containers" && this.state.containersOpen)
       || (entry.kind === "weapon" && entry.id === this.state.weaponNestId)
       || (entry.kind === "feature" && entry.id === this.state.featureNestId);
   }
@@ -671,27 +806,45 @@ export class CombatHud {
     return this.tokenDoc ?? this.actor ?? null;
   }
 
-  _drawHub() {
-    const endTurn = getEndTurnState(this._endTurnSubject());
-    const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
-    g.classList.add("tch-hub", "tch-hub--has-art");
-    if (!endTurn.enabled) g.classList.add("tch-hub--disabled");
-
-    // Click = End Turn; drag past threshold = move HUD (see _beginDragGesture).
-    g.addEventListener("pointerdown", (e) => this._beginDragGesture(e, "hub"));
-    g.addEventListener("pointerenter", () => {
-      this._scheduleCollapse(null);
+  _renderEndTurnButton() {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "tch-end-turn";
+    button.textContent = t("EndTurn.Label");
+    let dragged = false;
+    button.addEventListener("pointerdown", event => {
+      if (event.button !== 0 || !event.isPrimary) return;
+      dragged = false;
+      button.setPointerCapture(event.pointerId);
+      this._beginDragGesture(event, "grab", () => { dragged = true; });
+    });
+    button.addEventListener("click", event => {
+      if (event.detail === 0 || !dragged) void this._onEndTurnClick();
+    });
+    button.addEventListener("pointerenter", () => {
+      this._clearCollapse();
+      const endTurn = getEndTurnState(this._endTurnSubject());
       this.showTooltip({
         title: t("EndTurn.Label"),
-        description: endTurn.enabled
-          ? `${t("EndTurn.Hint")} ${t("Drag.HubHint")}`
-          : (endTurn.reason || t("EndTurn.Unavailable"))
-      }, g);
+        description: endTurn.enabled ? t("EndTurn.Hint") : (endTurn.reason || t("EndTurn.Unavailable"))
+      }, button);
     });
-    g.addEventListener("pointerleave", () => this.hideTooltip());
+    button.addEventListener("pointerleave", () => {
+      this.hideTooltip();
+      this._scheduleCollapse(null);
+    });
+    this.endTurnButton = button;
+    this.stage.appendChild(button);
+  }
+
+  _drawHub() {
+    const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    g.classList.add("tch-hub", "tch-hub--has-art");
+    g.setAttribute("aria-label", t("Drag.Handle"));
+    g.addEventListener("pointerdown", event => this._beginDragGesture(event, "grab"));
 
     // Art under disk tint (circular clip).
-    appendHubArt(g, {
+    appendDiscArt(g, {
       cx: CX,
       cy: CY,
       r: RINGS.hub,
@@ -706,21 +859,6 @@ export class CombatHud {
     disk.setAttribute("r", String(RINGS.hub));
     g.appendChild(disk);
 
-    const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
-    label.classList.add("tch-hub__label");
-    label.setAttribute("x", String(CX));
-    label.setAttribute("y", String(CY + 2));
-    label.textContent = t("EndTurn.Label");
-    g.appendChild(label);
-
-    const sub = document.createElementNS("http://www.w3.org/2000/svg", "text");
-    sub.classList.add("tch-hub__sub");
-    sub.setAttribute("x", String(CX));
-    sub.setAttribute("y", String(CY + 14));
-    sub.textContent = endTurn.enabled ? t("EndTurn.Sub") : "—";
-    g.appendChild(sub);
-
-    g.setAttribute("aria-label", t("EndTurn.Label"));
     this.svg.appendChild(g);
   }
 
@@ -878,7 +1016,7 @@ export class CombatHud {
         end: seg.end,
         inner,
         outer,
-        caption: opt.usesLabel ? `${opt.name} · ${opt.usesLabel}` : opt.name,
+        caption: opt.usesLabel ? `${opt.name} � ${opt.usesLabel}` : opt.name,
         img: opt.img,
         itemArt: !isHub,
         unavailable: opt.available === false,
@@ -894,6 +1032,8 @@ export class CombatHud {
         if (isOpportunity) {
           if (!this.state.opportunityOpen) {
             this.state.opportunityOpen = true;
+            this.state.castSpell = false;
+            this.state.spellLevel = null;
             this.state.weaponNestId = null;
             this._draw();
           }
@@ -920,6 +1060,7 @@ export class CombatHud {
         } else if (isCast) {
           if (!this.state.castSpell || this.state.attackOpen || this.state.abilitiesOpen || this.state.legendaryOpen) {
             this.state.castSpell = true;
+            this.state.opportunityOpen = false;
             this.state.spellEconomy = opt.economy || "action";
             this.state.spellLevel = null;
             this.state.attackOpen = false;
@@ -1047,7 +1188,7 @@ export class CombatHud {
    */
   _drawMonsterSpellNest() {
     const groups = getMonsterSpellGroups(this.actor, this.state.spellEconomy || "action");
-    const parent = this._layout?.castSeg ?? mainSectionById(this.state.section === "bonus" ? "bonus" : "action");
+    const parent = this._layout?.castSeg ?? mainSectionById(this.state.spellEconomy || "action");
     if (!groups.length) return;
     if (groups.length === 1) {
       this._drawMonsterSpellList(groups[0].spells, parent, RINGS.nest1Inner, RINGS.nest1Outer, "level");
@@ -1164,7 +1305,7 @@ export class CombatHud {
    * Opportunity attacks use the monster's action attacks.
    */
   _drawMonsterOpportunityNest() {
-    const entries = getMonsterOpportunityAttacks(this.actor);
+    const entries = [...getMonsterOpportunityAttacks(this.actor), ...getWarCasterSpellOptions(this.actor)];
     this._drawChoiceRing(entries, {
       depth: 2,
       parent: this._layout?.opportunitySeg ?? mainSectionById("reaction"),
@@ -1178,6 +1319,20 @@ export class CombatHud {
 
   _drawActionRing() {
     const entries = buildActionRingEntries(this.actor, getEquippedWeapons(this.actor));
+    this._containerOptionsForDraw = getContainerOptions(this.actor);
+    if (this._containerOptionsForDraw.length) {
+      entries.push({
+        kind: "containers",
+        id: "containers",
+        name: t("Containers.Label"),
+        img: CHROME.useItem,
+        available: true,
+        tooltip: {
+          title: t("Containers.Label"),
+          description: t("Containers.Hint")
+        }
+      });
+    }
     const actionMain = mainSectionById("action");
     this._drawChoiceRing(entries, {
       depth: 1,
@@ -1244,8 +1399,144 @@ export class CombatHud {
     });
   }
 
+  _drawContainerRing() {
+    const entries = this._containerOptionsForDraw ?? getContainerOptions(this.actor);
+    const parent = this._parentSeg("containers");
+    const inner = RINGS.nest1Inner;
+    const outer = RINGS.nest1Outer;
+    const group = this._ringGroup("containers");
+    if (!entries.length) {
+      this._emptyLabel(group, t("Containers.Empty"), (inner + outer) / 2);
+      this.svg.appendChild(group);
+      return;
+    }
+
+    const segs = textSegments(entries.map(entry => entry.name), parent, inner, outer);
+    entries.forEach((entry, index) => {
+      const seg = segs[index];
+      const selected = this.state.activeContainer?.sourceActorUuid === entry.sourceActorUuid
+        && this.state.activeContainer?.containerId === entry.containerId;
+      if (selected) this._layout = { ...(this._layout || {}), containerSeg: seg };
+      const g = this._leafSegment({
+        start: seg.start,
+        end: seg.end,
+        inner,
+        outer,
+        caption: entry.name,
+        img: entry.img,
+        itemArt: true,
+        active: selected
+      });
+      g.addEventListener("pointerenter", ev => {
+        this._clearCollapse();
+        if (!selected) {
+          this.state.activeContainer = entry;
+          this.state.activeContainerCategory = null;
+          this._draw();
+        }
+        this.showTooltip(entry.tooltip, g, ev);
+      });
+      g.addEventListener("pointermove", ev => this._positionTooltip(ev));
+      g.addEventListener("pointerleave", ev => {
+        this.hideTooltip();
+        if (!this._relatedTargetInHud(ev)) this._scheduleCollapse("containers");
+      });
+      g.addEventListener("pointerdown", ev => ev.stopPropagation());
+      group.appendChild(g);
+    });
+    this.svg.appendChild(group);
+  }
+
+  _drawContainerContentsRing() {
+    const active = this.state.activeContainer;
+    const entries = getContainerContentsOptions(active);
+    const parent = active.containerDepth > 1
+      ? (this._layout?.containerContentSeg ?? this._layout?.containerSeg ?? this._parentSeg("containers"))
+      : (this._layout?.containerSeg ?? this._parentSeg("containers"));
+    const depth = (active.containerDepth ?? 1) + 2;
+    const { inner, outer } = this._band(depth);
+    const group = this._ringGroup("container-contents");
+    if (!entries.length) {
+      this._emptyLabel(group, t("Containers.EmptyContents"), (inner + outer) / 2);
+      this.svg.appendChild(group);
+      return;
+    }
+
+    const drawEntries = (list, segmentParent, bandInner, bandOuter, groupName, isCategoryRing = false) => {
+      const ring = isCategoryRing ? group : this._ringGroup(groupName);
+      const segs = textSegments(list.map(entry => entry.name), segmentParent, bandInner, bandOuter);
+      list.forEach((entry, index) => {
+        const seg = segs[index];
+        const isCategory = entry.kind === "container-category";
+        const isContainer = entry.kind === "container";
+        const isActiveCategory = isCategory && this.state.activeContainerCategory === entry.id;
+        if (isContainer && this.state.activeContainer?.sourceActorUuid === entry.sourceActorUuid
+          && this.state.activeContainer?.containerId === entry.containerId) {
+          this._layout = { ...(this._layout || {}), containerContentSeg: seg };
+        }
+        if (isActiveCategory) this._layout = { ...(this._layout || {}), containerCategorySeg: seg };
+        const g = this._leafSegment({
+          start: seg.start,
+          end: seg.end,
+          inner: bandInner,
+          outer: bandOuter,
+          caption: entry.name,
+          img: entry.img,
+          itemArt: true,
+          unavailable: !isContainer && !isCategory && entry.available === false,
+          active: isActiveCategory || (isContainer && this.state.activeContainer?.containerId === entry.containerId)
+        });
+        g.addEventListener("pointerenter", ev => {
+          this._clearCollapse();
+          if (isCategory && this.state.activeContainerCategory !== entry.id) {
+            this.state.activeContainerCategory = entry.id;
+            this._layout = { ...(this._layout || {}), containerCategorySeg: seg };
+            this._draw();
+          } else if (isContainer && (this.state.activeContainer?.containerId !== entry.containerId
+            || this.state.activeContainer?.sourceActorUuid !== entry.sourceActorUuid)) {
+            this.state.activeContainer = entry;
+            this.state.activeContainerCategory = null;
+            this._layout = { ...(this._layout || {}), containerContentSeg: seg };
+            this._draw();
+          }
+          this.showTooltip(entry.tooltip, g, ev);
+        });
+        g.addEventListener("pointermove", ev => this._positionTooltip(ev));
+        g.addEventListener("pointerleave", ev => {
+          this.hideTooltip();
+          if (!this._relatedTargetInHud(ev)) this._scheduleCollapse("containers");
+        });
+        g.addEventListener("pointerdown", async ev => {
+          ev.stopPropagation();
+          if (isCategory) {
+            this.state.activeContainerCategory = entry.id;
+            this._layout = { ...(this._layout || {}), containerCategorySeg: seg };
+            this._draw();
+            return;
+          }
+          if (isContainer) return;
+          await this._onLeafClick(entry);
+        });
+        ring.appendChild(g);
+      });
+      if (!isCategoryRing) this.svg.appendChild(ring);
+    };
+
+    drawEntries(entries, parent, inner, outer, "container-contents", true);
+    const selectedCategory = entries.find(entry => entry.kind === "container-category"
+      && entry.id === this.state.activeContainerCategory);
+    if (selectedCategory?.items?.length) {
+      const childBand = this._band(depth + 1);
+      const categoryParent = this._layout?.containerCategorySeg ?? parent;
+      drawEntries(selectedCategory.items, categoryParent, childBand.inner, childBand.outer,
+        "container-category-contents");
+    }
+    this.svg.appendChild(group);
+  }
+
   _drawOpportunityNest() {
     const entries = getAttackNestEntries(this.actor, getEquippedWeapons(this.actor));
+    entries.push(...getWarCasterSpellOptions(this.actor));
     this._drawChoiceRing(entries, {
       depth: 2,
       parent: this._layout?.opportunitySeg ?? mainSectionById("reaction"),
@@ -1264,12 +1555,15 @@ export class CombatHud {
     if (!weapon) return;
     const parent = segs[idx] ?? this._parentSeg("attack");
     const onReaction = this.state.section === "reaction";
-    const options = getSpecialWeaponOptions(weapon);
+    const [attack, ...options] = getSpecialWeaponOptions(weapon);
+    // Keep the abilities in order around the Attack wedge.
+    if (attack) options.splice(Math.floor(options.length / 2), 0, attack);
     this._drawChoiceRing(options, {
       depth: (this._layout?.attackDepth ?? 2) + 1,
       parent,
       source: "weapon",
       groupName: "weapon-special",
+      centerOnId: "weapon-attack",
       band: onReaction ? { inner: RINGS.flatSpellInner, outer: RINGS.flatSpellOuter } : undefined
     });
   }
@@ -1347,7 +1641,7 @@ export class CombatHud {
 
       const hub = this._isNestHub(entry);
       const onAction = cfg.depth <= 1 && hub && entry.kind !== "weapon" && entry.kind !== "feature";
-      const caption = entry.usesLabel ? `${entry.name} · ${entry.usesLabel}` : entry.name;
+      const caption = entry.usesLabel ? `${entry.name} � ${entry.usesLabel}` : entry.name;
       const g = this._leafSegment({
         start: seg.start,
         end: seg.end,
@@ -1429,7 +1723,7 @@ export class CombatHud {
     const segs = textSegments(modes.map(wedgeCaption), parent, band.inner, band.outer);
     modes.forEach((opt, i) => {
       const seg = segs[i];
-      const caption = opt.usesLabel ? `${opt.name} · ${opt.usesLabel}` : opt.name;
+      const caption = opt.usesLabel ? `${opt.name} � ${opt.usesLabel}` : opt.name;
       const g = this._leafSegment({
         start: seg.start,
         end: seg.end,
@@ -1535,6 +1829,10 @@ export class CombatHud {
     const splitAt = Math.ceil(options.length / 2);
     this._drawChecksLeafRing(options.slice(splitAt), "skills", "nest1");
     this._drawChecksLeafRing(options.slice(0, splitAt), "skills-outer", "nest2");
+  }
+
+  _drawToolRing() {
+    this._drawChecksLeafRing(getToolOptions(this.actor), "tools");
   }
 
   _drawChecksLeafRing(options, branch, ring = "nest1") {
@@ -1724,7 +2022,7 @@ export class CombatHud {
   }
 
   _drawSpellLevelRing() {
-    // Partial arc anchored on Cast Spell — section count = available levels only.
+    // Partial arc anchored on Cast Spell - section count = available levels only.
     const economy = this.state.spellEconomy || "action";
     const { levels, empty } = getSpellLevels(this.actor, economy);
     const group = this._ringGroup("levels");
@@ -1771,7 +2069,7 @@ export class CombatHud {
           .filter(Boolean)
           .join(" ");
         this.showTooltip({
-          title: levelInfo.slots ? `${levelInfo.label} · ${levelInfo.slots}` : levelInfo.label,
+          title: levelInfo.slots ? `${levelInfo.label} � ${levelInfo.slots}` : levelInfo.label,
           description
         }, g, ev);
       });
@@ -1899,7 +2197,7 @@ export class CombatHud {
         this._layout.castSeg = seg;
         this._layout.castDepth = 1;
       }
-      const caption = opt.usesLabel ? `${opt.name} · ${opt.usesLabel}` : opt.name;
+      const caption = opt.usesLabel ? `${opt.name} � ${opt.usesLabel}` : opt.name;
       const g = this._leafSegment({
         start: seg.start,
         end: seg.end,
@@ -2007,7 +2305,7 @@ export class CombatHud {
     const midR = (cfg.inner + cfg.outer) / 2;
     const anchor = sectionAnchor(CX, CY, midR, cfg.start, cfg.end);
 
-    // Layer: clipped art → translucent economy fill → labels/captions
+    // Layer: clipped art  translucent economy fill  labels/captions
     if (cfg.img) {
       g.classList.add("tch-segment--has-art");
       const art = appendWedgeArt(g, {
@@ -2153,12 +2451,26 @@ export class CombatHud {
   }
 
   async _onLeafClick(option) {
+    if (game.paused) {
+      this.close();
+      return;
+    }
+    if (this.state.readyOpen) {
+      const root = this.root;
+      if (root) root.hidden = true;
+      try {
+        if (await readyHudOption(option, this.actor, this.tokenDoc) && !this.keepOpen && this.root) this.close();
+      } finally {
+        if (this.root === root && root) root.hidden = false;
+      }
+      return;
+    }
     const result = await resolveHudOption(option, { actor: this.actor });
-    if (result.closed) this.close();
-    else this._draw();
+    if (result.closed && !this.keepOpen) this.close();
+    else if (this.root) this._draw();
   }
 
-  showTooltip(data, _segment, event) {
+  showTooltip(data, segment, event) {
     if (!this.tooltipEl || !data) return;
     // Every tooltip source passes through the same plain-text conversion.
     data = Object.fromEntries(["title", "description", "targets", "range", "duration", "damage"]
@@ -2187,12 +2499,25 @@ export class CombatHud {
       ${rows.join("")}
     `;
     this.tooltipEl.hidden = false;
-    if (event) this._positionTooltip(event);
+    if (segment && segment === this.endTurnButton) this._positionEndTurnTooltip();
+    else if (event) this._positionTooltip(event);
     else {
       this.tooltipEl.style.left = "50%";
       this.tooltipEl.style.top = "12%";
       this.tooltipEl.style.transform = "translateX(-50%)";
     }
+  }
+
+  _positionEndTurnTooltip() {
+    const tooltip = this.tooltipEl;
+    const radius = contentOuterRadius(this.state, RINGS);
+    const maxX = window.innerWidth - tooltip.offsetWidth - VIEWPORT_MARGIN;
+    const maxY = window.innerHeight - tooltip.offsetHeight - VIEWPORT_MARGIN;
+    const x = this.position.x - tooltip.offsetWidth / 2;
+    const y = this.position.y - radius - END_TURN_TOOLTIP_GAP - tooltip.offsetHeight;
+    tooltip.style.transform = "none";
+    tooltip.style.left = `${Math.max(VIEWPORT_MARGIN, Math.min(x, maxX))}px`;
+    tooltip.style.top = `${Math.max(VIEWPORT_MARGIN, Math.min(y, maxY))}px`;
   }
 
   _positionTooltip(event) {
@@ -2226,13 +2551,13 @@ export class CombatHud {
 
   /**
    * Collapse nested rings toward main. `keep` limits how far we collapse.
-   * @param {null|"action"|"cast"|"level"|"useItem"|"weapon"|"useAbility"|"feature"|"checks"|"ability"} keep
+   * @param {null|"action"|"cast"|"level"|"useItem"|"containers"|"weapon"|"useAbility"|"feature"|"checks"|"ability"} keep
    */
   _scheduleCollapse(keep) {
     this._clearCollapse();
     this.state.collapseTimer = setTimeout(() => {
       this.state.collapseTimer = null;
-      if (keep === "level" || keep === "useAbility" || keep === "ability") {
+      if (keep === "level" || keep === "useAbility" || keep === "ability" || keep === "containers") {
         return;
       }
       if (keep === "weapon") {
@@ -2252,6 +2577,9 @@ export class CombatHud {
         this.state.useAbility = false;
       } else if (keep === "abilities" || keep === "other") {
         this.state.featureNestId = null;
+      } else if (keep === "containers") {
+        this.state.activeContainer = null;
+        this.state.activeContainerCategory = null;
       } else if (keep === "legendary") {
         return;
       } else if (keep === "checks") {
@@ -2291,6 +2619,7 @@ function usesSheetIcon(kind) {
   return kind === "weapon"
     || kind === "weapon-attack"
     || kind === "weapon-ability"
+    || kind === "war-caster-spell"
     || kind === "inventory";
 }
 

@@ -1,8 +1,8 @@
 /**
  * Class features / limited-use options routed by dnd5e activation.
- * Action → Action ring; Bonus → BA; Reaction → R.
+ * Action  Action ring; Bonus  BA; Reaction  R.
  * Multi-mode feats (Channel Divinity, Metamagic, Font of Magic) nest their modes.
- * Separate "Channel Divinity: …" and "Metamagic: …" feats collapse onto one button.
+ * Separate "Channel Divinity: ." and "Metamagic: ." feats collapse onto one button.
  * Rest-only recovery (e.g. Recover Sorcery Points) is never a combat leaf.
  */
 
@@ -36,11 +36,11 @@ const BASIC_NAMES = new Set([
  * Extra Attack only changes the Attack action. "Attack" and "Unarmed Strike"
  * are the Attack nest itself. "Magic" is Cast Spell, already under Action.
  * "Ready Spell" is the Ready action, already under Action.
- * "Midi Use" is a Midi-QOL activity name, not a player action — those items
+ * "Midi Use" is a Midi-QOL activity name, not a player action - those items
  * still live on the actor, they just are not wedges.
  */
 /**
- * Mundane and exploration actions. They sit under Action → Other, not Abilities.
+ * Mundane and exploration actions. They sit under Action  Other, not Abilities.
  * Names and identifiers are compared after normalize().
  */
 const OTHER_ACTION_NAMES = new Set([
@@ -140,7 +140,7 @@ export function getClassFeatureOptions(actor, activation = "action") {
 }
 
 /**
- * Action → Other. Shove, grapple, mount, and similar sheet actions.
+ * Action  Other. Shove, grapple, mount, and similar sheet actions.
  * @param {Actor} actor
  * @returns {Array<object>}
  */
@@ -229,11 +229,6 @@ function collectFeatureOptions(actor, activation, otherOnly) {
   }
 
   return options.sort((a, b) => a.name.localeCompare(b.name));
-}
-
-/** @deprecated Use getClassFeatureOptions(actor, "action") */
-export function getActionFeatureOptions(actor) {
-  return getClassFeatureOptions(actor, "action");
 }
 
 /**
@@ -430,7 +425,7 @@ export function matchesActivation(type, wanted) {
 }
 
 /**
- * Rest-only recovery (Recover Sorcery Points, etc.) — never a combat HUD leaf.
+ * Rest-only recovery (Recover Sorcery Points, etc.) - never a combat HUD leaf.
  */
 export function isRestOnlyActivity(activity, item) {
   const type = String(getActivationType(activity, item) ?? "").toLowerCase().trim();
@@ -464,7 +459,7 @@ function isRestOnlyItem(item) {
 }
 
 /**
- * One button for a feature family. Every shell and "Family: …" option hangs off it.
+ * One button for a feature family. Every shell and "Family: ." option hangs off it.
  * @param {{ id: string, name: string, key: string }} family
  * @param {Item[]} shells
  * @param {Item|null} parent
@@ -659,7 +654,7 @@ function isFamilyOption(item, parent, family) {
 
   const name = normalize(item.name);
   const ident = normalize(item.system?.identifier);
-  // "Channel Divinity: …" stays an option after punctuation is normalized away.
+  // "Channel Divinity: ." stays an option after punctuation is normalized away.
   if (family.id === "channel-divinity"
     && (name.startsWith(`${family.key} `) || ident.startsWith(`${family.key} `))) {
     return true;
@@ -679,7 +674,7 @@ function isFamilyOption(item, parent, family) {
 function hasFamilySeparator(value, family) {
   const raw = String(value ?? "").trim();
   if (!raw) return false;
-  const pattern = new RegExp(`^${escapeRegExp(family.name)}\\s*[:\\-–—]\\s*\\S`, "i");
+  const pattern = new RegExp(`^${escapeRegExp(family.name)}\\s*[:\\---]\\s*\\S`, "i");
   return pattern.test(raw);
 }
 
@@ -718,7 +713,7 @@ function syntheticFamilyParent(family, children) {
 }
 
 function familyOptionLabel(name, family) {
-  const pattern = new RegExp(`^${escapeRegExp(family.name)}\\s*[:\\-–—]?\\s*`, "i");
+  const pattern = new RegExp(`^${escapeRegExp(family.name)}\\s*[:\\---]?\\s*`, "i");
   const stripped = String(name ?? "").replace(pattern, "").trim();
   return stripped || String(name ?? family.name);
 }
@@ -880,4 +875,5 @@ function coerceNum(raw) {
   const n = Number(raw);
   return Number.isFinite(n) ? n : null;
 }
+
 

@@ -1,5 +1,5 @@
 /**
- * Tinhead's Combat Hud — Foundry VTT module entry.
+ * Tinhead's Combat Hud - Foundry VTT module entry.
  */
 
 import { registerTokenEntry } from "./hooks/token-entry.mjs";
@@ -7,8 +7,12 @@ import { registerSocket } from "./net/socket.mjs";
 import { CombatHud } from "./ui/combat-hud.mjs";
 import { MODULE_ID } from "./data/actor-options.mjs";
 import { socketlibModuleActive } from "./data/permissions.mjs";
+import { registerHelpHooks } from "./data/help-action.mjs";
+import { registerReadyHooks } from "./data/ready-action.mjs";
+import { registerMainWedgeColours } from "./ui/wedge-colours.mjs";
 
 Hooks.once("init", () => {
+  registerMainWedgeColours(() => CombatHud.refreshWedgeColours());
   console.log(`${MODULE_ID} | Initializing Tinhead's Combat Hud`);
 });
 
@@ -33,6 +37,8 @@ Hooks.once("ready", () => {
   }
 
   registerTokenEntry();
+  registerHelpHooks();
+  registerReadyHooks();
 
   game.modules.get(MODULE_ID).api = {
     openForToken: (token) => CombatHud.openForToken(token),
@@ -42,3 +48,4 @@ Hooks.once("ready", () => {
 
   console.log(`${MODULE_ID} | Ready`);
 });
+

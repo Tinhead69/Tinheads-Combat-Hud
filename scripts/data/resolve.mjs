@@ -1,7 +1,7 @@
 /**
  * Resolve HUD leaf clicks through dnd5e activity/item use(),
  * ability rolls, or module-backed basic Action chat cards.
- * Non-owners proxy via socketlib → GM executeAsGM.
+ * Non-owners proxy via socketlib  GM executeAsGM.
  */
 
 import {
@@ -14,8 +14,10 @@ import {
   shouldResolveLocally,
   socketlibModuleActive
 } from "./permissions.mjs";
-import { rollAbilityHudOption } from "./ability-checks.mjs";
+import { chooseToolAbility, rollAbilityHudOption } from "./ability-checks.mjs";
 import { grantDashMovement } from "./dash-movement.mjs";
+import { grantHelp } from "./help-action.mjs";
+import { castWarCasterSpell } from "./war-caster.mjs";
 
 /**
  * @param {object} option
@@ -28,17 +30,34 @@ export async function resolveHudOption(option, ctx = {}) {
     return { closed: false, ok: false };
   }
 
+  // Navigation wedges are opened by the HUD and must never reach item-use resolution.
+  if (option.kind === "container-category" || option.kind === "container") {
+    return { closed: false, ok: false };
+  }
+
   if (option.available === false) {
     ui.notifications.warn(option.reason || t("Notify.Unavailable"));
     return { closed: false, ok: false };
   }
 
-  const actor = ctx.actor
-    ?? option.actor
+  if (option.kind === "war-caster-spell" && getSelectedTargetUuids().length !== 1) {
+    ui.notifications.warn(t("Opportunity.WarCasterTarget"));
+    return { closed: false, ok: false };
+  }
+
+  const actor = option.actor
     ?? option.item?.actor
+    ?? ctx.actor
     ?? null;
 
-  const local = shouldResolveLocally(actor) || canResolveLocally(actor);
+  if (option.kind === "tool-check" && !option.abilityId) {
+    option.abilityId = await chooseToolAbility(actor, option);
+    if (!option.abilityId) return { closed: false, ok: false };
+  }
+
+  const helpNeedsGM = option.basicId === "help" && !game.user?.isGM
+    && Array.from(game.user?.targets ?? []).some(token => !token.actor?.isOwner);
+  const local = !helpNeedsGM && (shouldResolveLocally(actor) || canResolveLocally(actor));
 
   if (!local) {
     if (!socketlibModuleActive()) {
@@ -65,12 +84,12 @@ export async function resolveHudOption(option, ctx = {}) {
   }
 
   try {
-    if (option.kind === "ability-check" || option.kind === "ability-save" || option.kind === "skill-check" || option.kind === "death-save") {
+    if (option.kind === "ability-check" || option.kind === "ability-save" || option.kind === "skill-check" || option.kind === "tool-check" || option.kind === "death-save") {
       await rollAbilityHudOption(actor, option);
       return { closed: true, ok: true };
     }
     const used = await useOption(option, actor);
-    if (option.kind === "legendary-resistance" && used === false) return { closed: false, ok: false };
+    if (used === false) return { closed: false, ok: false };
     return { closed: true, ok: true };
   } catch (err) {
     console.error("Tinhead's Combat Hud | resolve failed", err);
@@ -96,6 +115,7 @@ export function serializeResolveOption(option, actor) {
     img: option.img ?? null,
     abilityId: option.abilityId ?? null,
     skillId: option.skillId ?? null,
+    toolId: option.toolId ?? null,
     targetUuids: getSelectedTargetUuids(),
     requiresTarget: !!(option.requiresTarget
       ?? optionRequiresTarget(option.activity, option.item))
@@ -114,11 +134,12 @@ export async function executeResolvePayload(payload, ctx = {}) {
       : null);
   if (!actor) throw new Error(t("Notify.NoActor"));
 
-  if (payload.kind === "ability-check" || payload.kind === "ability-save" || payload.kind === "skill-check" || payload.kind === "death-save") {
+  if (payload.kind === "ability-check" || payload.kind === "ability-save" || payload.kind === "skill-check" || payload.kind === "tool-check" || payload.kind === "death-save") {
     await rollAbilityHudOption(actor, {
       kind: payload.kind,
       abilityId: payload.abilityId,
-      skillId: payload.skillId
+      skillId: payload.skillId,
+      toolId: payload.toolId
     });
     return { ok: true, closed: true };
   }
@@ -126,6 +147,9 @@ export async function executeResolvePayload(payload, ctx = {}) {
   const item = payload.itemUuid && typeof fromUuid === "function"
     ? await fromUuid(payload.itemUuid)
     : null;
+  if (payload.itemUuid && (item?.documentName !== "Item" || !actor.uuid || item.actor?.uuid !== actor.uuid)) {
+    throw new Error(t("Proxy.Unauthorized"));
+  }
 
   let activity = null;
   if (item && payload.activityId) {
@@ -138,6 +162,8 @@ export async function executeResolvePayload(payload, ctx = {}) {
     }
   }
 
+  if (payload.activityId && !activity) throw new Error(t("Notify.Unavailable"));
+
   const option = {
     kind: payload.kind,
     basicId: payload.basicId,
@@ -145,11 +171,12 @@ export async function executeResolvePayload(payload, ctx = {}) {
     img: payload.img,
     item,
     activity,
-    actor
+    actor,
+    targetUuids: payload.targetUuids ?? []
   };
 
   const used = await useOption(option, actor);
-  if (option.kind === "legendary-resistance" && used === false) return { ok: false, closed: false };
+  if (used === false) return { ok: false, closed: false };
   return { ok: true, closed: true };
 }
 
@@ -241,11 +268,15 @@ function latestFailedSave(actor) {
  * @returns {boolean}
  */
 function saveBelongsToActor(message, actor) {
-  const actorId = actor?.id;
-  if (!actorId) return false;
-  if (message.speaker?.actor === actorId) return true;
   const associated = message.getAssociatedActor?.();
-  return associated?.id === actorId;
+  const token = actor?.token?.document ?? actor?.token;
+  if (token) {
+    const speaker = message.speaker;
+    if (speaker?.token) return speaker.token === token.id && speaker.scene === token.parent?.id;
+    return associated === actor || (!!actor.uuid && associated?.uuid === actor.uuid);
+  }
+  if (associated?.uuid && actor?.uuid) return associated.uuid === actor.uuid;
+  return !!actor?.id && (message.speaker?.actor === actor.id || associated?.id === actor.id);
 }
 
 function midiQolActive() {
@@ -262,9 +293,9 @@ async function useWeaponAttack(option) {
   const activity = weaponAttackActivity(option);
 
   if (midiQolActive() && activity && typeof globalThis.MidiQOL?.completeActivityUse === "function") {
-    const usage = {};
-    const targetUuids = getSelectedTargetUuids();
-    if (targetUuids.length) usage.midiOptions = { targetUuids };
+    const targetUuids = option.targetUuids ?? getSelectedTargetUuids();
+    const usage = { midiOptions: { targetUuids } };
+    if (option.targetUuids != null) usage.midiOptions.ignoreUserTargets = true;
     return globalThis.MidiQOL.completeActivityUse(
       activity,
       usage,
@@ -301,38 +332,46 @@ async function useOption(option, actor = null) {
   const { activity, item } = option;
   const resolvedActor = option.actor ?? item?.actor ?? actor ?? null;
 
-  if (option.basicId === "dash") {
-    await grantDashMovement(resolvedActor);
+  if (option.basicId === "help") {
+    const target = await grantHelp(resolvedActor, option.targetUuids ?? getSelectedTargetUuids());
+    if (!target) return false;
+    return postBasicActionChat({ ...option, actor: resolvedActor, helpTarget: target });
   }
 
   if (option.kind === "legendary-resistance") {
     return useLegendaryResistance(resolvedActor);
   }
 
+  if (option.kind === "war-caster-spell") return castWarCasterSpell(option, resolvedActor);
+
   if (isWeaponAttackOption(option)) {
     return useWeaponAttack(option);
   }
 
-  if (activity && typeof activity.use === "function") {
-    return activity.use(
+  const dash = option.basicId === "dash";
+  let used;
+  if (typeof activity?.use === "function") {
+    used = await activity.use(
       { configure: true },
       { configure: true },
       { create: true }
     );
-  }
-
-  if (item && typeof item.use === "function") {
-    return item.use({}, { configure: true }, { create: true });
-  }
-
-  if (option.kind === "basic") {
+  } else if (typeof item?.use === "function") {
+    used = await item.use({}, { configure: true }, { create: true });
+  } else if (option.kind === "basic") {
+    if (dash) await grantDashMovement(resolvedActor);
     return postBasicActionChat({
       ...option,
       actor: resolvedActor
     });
+  } else {
+    throw new Error("No usable activity or item.use() on option");
   }
-
-  throw new Error("No usable activity or item.use() on option");
+  if (dash) {
+    if (!used) return false;
+    await grantDashMovement(resolvedActor);
+  }
+  return used;
 }
 
 /**
@@ -352,7 +391,9 @@ async function postBasicActionChat(option) {
     ?? { alias: actor?.name || game.user?.name };
 
   const who = actor?.name || speaker.alias || "Character";
-  const line = option.basicId === "ready-other"
+  const line = option.basicId === "help"
+    ? `<strong>${escapeHtml(who)}</strong> helps <strong>${escapeHtml(option.helpTarget?.name)}</strong>, granting advantage on their next skill check.`
+    : option.basicId === "ready-other"
     ? `<strong>${escapeHtml(who)}</strong> readies another action.`
     : option.basicId === "dash"
       ? `<strong>${escapeHtml(who)}</strong> takes the <em>${escapeHtml(name)}</em> action and gains extra movement equal to their speed until the end of this turn.`
@@ -393,3 +434,4 @@ function escapeHtml(str) {
 function escapeAttr(str) {
   return escapeHtml(str).replaceAll("'", "&#39;");
 }
+

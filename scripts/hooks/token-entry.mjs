@@ -1,12 +1,13 @@
 /**
  * Token entry points for opening the Combat Hud.
- * Foundry right-click on a canvas token opens the Token HUD — that is the
+ * Foundry right-click on a canvas token opens the Token HUD - that is the
  * practical "token context menu" surface. We also register Actor sidebar
  * context options as a secondary discoverable entry.
  */
 
 import { CombatHud } from "../ui/combat-hud.mjs";
 import { actorFromToken, canUseActor, t } from "../data/actor-options.mjs";
+import { moduleIcon } from "../data/module-icons.mjs";
 
 /**
  * Register hooks that open the HUD from a token / actor.
@@ -28,7 +29,7 @@ export function registerTokenEntry() {
 function onRenderTokenHUD(hud, html) {
   const token = hud.object ?? hud.actor?.token ?? null;
   const actor = token?.actor ?? hud.actor ?? null;
-  if (!actor || !canUseActor(actor)) return;
+  if (game.paused || !actor || !canUseActor(actor)) return;
 
   const root = html?.jquery ? html[0] : html;
   if (!root?.querySelector) return;
@@ -41,7 +42,11 @@ function onRenderTokenHUD(hud, html) {
   button.dataset.tchAction = "open-combat-hud";
   button.title = t("TokenHUD.Hint");
   button.setAttribute("aria-label", t("TokenHUD.Open"));
-  button.innerHTML = `<i class="fa-solid fa-bullseye"></i>`;
+  const icon = document.createElement("img");
+  icon.className = "tch-token-hud-icon";
+  icon.src = moduleIcon("foundry-radial-combat");
+  icon.alt = "";
+  button.appendChild(icon);
 
   button.addEventListener("click", (event) => {
     event.preventDefault();
@@ -65,6 +70,7 @@ function onGetActorContextOptions(_app, menuItems) {
     name: t("TokenHUD.Open"),
     icon: '<i class="fa-solid fa-bullseye"></i>',
     condition: (li) => {
+      if (game.paused) return false;
       const actor = resolveActorFromContext(li, _app);
       return !!actor && canUseActor(actor);
     },
@@ -84,6 +90,7 @@ function onGetCombatantContextOptions(_app, menuItems) {
     name: t("TokenHUD.Open"),
     icon: '<i class="fa-solid fa-bullseye"></i>',
     condition: (li) => {
+      if (game.paused) return false;
       const combatant = resolveCombatantFromContext(li, _app);
       const actor = combatant?.actor;
       return !!actor && canUseActor(actor);
@@ -127,3 +134,4 @@ function resolveCombatantFromContext(li, app) {
   if (app?.document?.documentName === "Combatant") return app.document;
   return null;
 }
+

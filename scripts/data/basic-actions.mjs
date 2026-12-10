@@ -2,8 +2,8 @@
  * Core Action-economy options for the Action sub-radial:
  * Dash, Disengage, Dodge, Help, Ready.
  *
- * Prefer an actor-owned item/activity when present; otherwise module-backed
- * chat announcement (no invented rules automation).
+ * Prefer an actor-owned item/activity when present; otherwise a chat announcement.
+ * Dash and Help also have module-backed effect automation.
  */
 
 import {
@@ -24,7 +24,7 @@ import { CHROME, preferDocumentImg } from "./module-icons.mjs";
 /** @typedef {"dash"|"disengage"|"dodge"|"help"|"ready"} BasicActionId */
 
 /**
- * Stable catalog — PHB-ish Action order.
+ * Stable catalog - PHB-ish Action order.
  * Module SVGs for chrome only; sheet item.img wins when a matching feat exists.
  * @type {Array<{ id: BasicActionId, nameKey: string, name: string, img: string, aliases: string[] }>}
  */
@@ -68,7 +68,7 @@ export const BASIC_ACTIONS = [
 
 /**
  * Build Action-ring entries for core basics (no weapons / Cast Spell).
- * Dedupes by action id — at most one wedge per Dash/Disengage/Dodge/Help/Ready.
+ * Dedupes by action id - at most one wedge per Dash/Disengage/Dodge/Help/Ready.
  *
  * @param {Actor} actor
  * @returns {Array<object>}
@@ -215,6 +215,7 @@ function normalizeName(value) {
 }
 
 function dashTooltip(basicId) {
+  if (basicId === "help") return t("BasicActions.HelpHint");
   if (basicId !== "dash") return "";
   return t("BasicActions.DashHint");
 }
@@ -480,3 +481,4 @@ function unarmedStrikeOption(actor) {
     requiresTarget: true
   });
 }
+

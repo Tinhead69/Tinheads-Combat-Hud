@@ -7,8 +7,8 @@
  * parents, Checks, End Turn, main wedges, spell-level labels, ability letters,
  * Attack/Use Ability nest chrome, and missing-art fallbacks).
  *
- * Prefer clipped WebP wedge fills under assets/wedges/; SVG icons remain as
- * unused fallbacks if a wedge file is missing.
+ * Radial wedge art lives under assets/wedges/. The only standalone SVGs kept
+ * under assets/icons/ are the Dash action artwork and token-entry button.
  */
 
 export const MODULE_ID = "tinheads-combat-hud";
@@ -31,16 +31,6 @@ export function moduleIcon(name) {
  */
 export function moduleWedge(name) {
   return `${WEDGE_ROOT}/${name}.webp`;
-}
-
-/** Preview / static HTTP: relative path from preview/ to wedge WebP. */
-export function previewWedge(name) {
-  return `../assets/wedges/${name}.webp`;
-}
-
-/** Preview SVG fallback (legacy). */
-export function previewIcon(name) {
-  return `../assets/icons/${name}.svg`;
 }
 
 export const CHROME = Object.freeze({
@@ -74,7 +64,7 @@ export const CHROME = Object.freeze({
 });
 
 /**
- * Spell-level chrome (Cantrip / 1st…9th). Not a spell document image.
+ * Spell-level chrome (Cantrip / 1st.9th). Not a spell document image.
  * @param {number} level
  */
 export function spellLevelIcon(level) {
@@ -104,3 +94,4 @@ export function classFeatureChromeIcon(item) {
   if (name.includes("channel divinity")) return CHROME.channelDivinity;
   return CHROME.classFeature;
 }
+
