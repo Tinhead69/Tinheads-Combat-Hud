@@ -2,15 +2,15 @@
 
 ## Requirements
 
-Foundry v14.371
+- Foundry v14.371
 
-D&D 6.0.0
+- D&D 6.0.0
 
-SocketLib
+- SocketLib
 
 ### For Additional Features
 
-Shared Containers
+- Shared Containers
 
 ## Description
 
