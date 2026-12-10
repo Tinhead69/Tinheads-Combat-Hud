@@ -14,6 +14,7 @@ import {
   t
 } from "./actor-options.mjs";
 import { canResolveLocally } from "./permissions.mjs";
+import { useItemGroupId } from "./use-items.mjs";
 
 /**
  * Personal containers plus containers exposed to this actor by the optional
@@ -53,7 +54,8 @@ export function getContainerOptions(actor) {
       sources.set(`${sourceActor.uuid}:${item.id}`, {
         actor: sourceActor,
         item,
-        shared: !isSourceActor
+        shared: !isSourceActor,
+        sharedContainer: true
       });
     }
   }
@@ -81,6 +83,7 @@ export function getContainerOptions(actor) {
         sourceActorUuid: source.actor.uuid,
         containerDepth: 1,
         shared,
+        sharedContainer: !!source.sharedContainer,
         canUse: canResolveLocally(source.actor),
         available: true,
         tooltip: {
@@ -108,7 +111,7 @@ export function getContainerContentsOptions(containerOption) {
     .filter(item => containedBy(item) === container.id)
     .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || String(a.name).localeCompare(String(b.name)));
 
-  return items.map(item => {
+  const entries = items.map(item => {
     if (isContainer(item)) {
       const name = item.name;
       return {
@@ -122,6 +125,7 @@ export function getContainerContentsOptions(containerOption) {
         sourceActorUuid: actor.uuid,
         containerDepth: (containerOption.containerDepth ?? 1) + 1,
         shared: !!containerOption.shared,
+        sharedContainer: !!containerOption.sharedContainer,
         canUse: !!containerOption.canUse,
         available: true,
         tooltip: {
@@ -163,6 +167,69 @@ export function getContainerContentsOptions(containerOption) {
       tooltip
     };
   });
+
+  // The HUD has only one outward ring left once a shared container is nested;
+  // adding both categories and their contents there would overlap the wedges.
+  return containerOption.sharedContainer && containerOption.containerDepth === 1
+    ? groupSharedContents(entries)
+    : entries;
+}
+
+function groupSharedContents(entries) {
+  const groups = new Map();
+  const ungrouped = [];
+  for (const entry of entries) {
+    const key = getContainerGroupId(entry);
+    if (!key) {
+      ungrouped.push(entry);
+      continue;
+    }
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(entry);
+  }
+
+  const labels = {
+    potions: t("Containers.Groups.Potions"),
+    scrolls: t("Containers.Groups.Scrolls"),
+    consumables: t("Containers.Groups.Consumables"),
+    equipment: t("Containers.Groups.Equipment"),
+    weapons: t("Containers.Groups.Weapons"),
+    tools: t("Containers.Groups.Tools"),
+    containers: t("Containers.Groups.Containers"),
+    other: t("Containers.Groups.Other")
+  };
+  const result = [];
+  for (const [key, children] of groups) {
+    if (children.length < 2) {
+      ungrouped.push(...children);
+      continue;
+    }
+    const name = labels[key] ?? key;
+    result.push({
+      id: `container-category:${key}`,
+      kind: "container-category",
+      categoryKey: key,
+      name,
+      img: children[0].img,
+      items: children,
+      available: children.some(child => child.available !== false),
+      tooltip: { title: name, description: t("Containers.CategoryHint", { name }) }
+    });
+  }
+  return [...result, ...ungrouped].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function getContainerGroupId(entry) {
+  if (entry.kind === "container") return "containers";
+  const item = entry.item;
+  const useGroup = useItemGroupId(item);
+  if (useGroup === "potion") return "potions";
+  if (useGroup === "scroll") return "scrolls";
+  if (item?.type === "consumable") return "consumables";
+  if (item?.type === "weapon") return "weapons";
+  if (item?.type === "equipment") return "equipment";
+  if (item?.type === "tool") return "tools";
+  return "other";
 }
 
 function isContainer(item) {
