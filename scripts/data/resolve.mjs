@@ -35,6 +35,12 @@ export async function resolveHudOption(option, ctx = {}) {
     return { closed: false, ok: false };
   }
 
+  // Shared-container recipients can browse its contents but cannot activate them.
+  if (option.kind === "container-item" && option.shared) {
+    ui.notifications.warn(t("Containers.ReadOnly"));
+    return { closed: false, ok: false };
+  }
+
   if (option.available === false) {
     ui.notifications.warn(option.reason || t("Notify.Unavailable"));
     return { closed: false, ok: false };
@@ -110,6 +116,7 @@ export function serializeResolveOption(option, actor) {
     itemUuid: sourceItem?.uuid ?? null,
     activityId: option.activity?.id ?? option.activity?._id ?? null,
     kind: option.kind ?? null,
+    shared: !!option.shared,
     basicId: option.basicId ?? null,
     name: option.name ?? null,
     img: option.img ?? null,
@@ -128,6 +135,10 @@ export function serializeResolveOption(option, actor) {
  * @param {{ actor?: Actor }} [ctx]
  */
 export async function executeResolvePayload(payload, ctx = {}) {
+  if (payload.kind === "container-item" && payload.shared) {
+    throw new Error(t("Containers.ReadOnly"));
+  }
+
   const actor = ctx.actor
     ?? (payload.actorUuid && typeof fromUuid === "function"
       ? await fromUuid(payload.actorUuid)

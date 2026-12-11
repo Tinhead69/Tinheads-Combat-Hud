@@ -138,7 +138,9 @@ export function getContainerContentsOptions(containerOption) {
     const activity = getUseActivity(item);
     const uses = Number(item.system?.quantity ?? 1);
     const depleted = Number.isFinite(uses) && uses <= 0;
-    const canUse = !!containerOption.canUse;
+    // A recipient's access to a shared container is for viewing only. The
+    // owner's own HUD lists the same source as a personal container and may use it.
+    const canUse = !containerOption.shared && !!containerOption.canUse;
     const attempt = canUse && !depleted
       ? canAttemptUse(activity, item)
       : { ok: false, reason: !canUse ? t("Containers.ReadOnly") : t("Empty.NoItemUses") };
