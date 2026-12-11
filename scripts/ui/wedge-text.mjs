@@ -9,12 +9,12 @@ import { normalizeMid } from "./radial-geometry.mjs";
  */
 export function captionFacesInward(midAngle) {
   const mid = ((Number(midAngle) % 360) + 360) % 360;
-  return mid > 100 && mid < 260;
+  return mid > 90 && mid < 270;
 }
 
 /**
  * Rotation that runs the caption along the wedge and keeps it right-side up.
- * 0° is north, clockwise. The lower half is flipped so those letters stay upright.
+ * 0� is north, clockwise. The lower half is flipped so those letters stay upright.
  * @param {number} midAngle
  * @returns {number}
  */
@@ -26,7 +26,7 @@ export function uprightTangentRotation(midAngle) {
 
 /**
  * SVG path along a wedge arc. Reversed runs the bottom sector so letters stay upright.
- * Angles match the HUD: 0° is north, clockwise.
+ * Angles match the HUD: 0� is north, clockwise.
  * @param {number} cx
  * @param {number} cy
  * @param {number} radius
@@ -168,7 +168,7 @@ function fitArcLines(text, arcLen, radial) {
     const charPx = fontPx * 0.6;
     const maxChars = Math.max(4, Math.floor(arcLen / charPx));
     lines = wedgeCaptionLines(raw, { maxChars, maxLines });
-    const overflow = lines.some(line => line.includes("…") || line.length * charPx > arcLen + 1);
+    const overflow = lines.some(line => line.includes(".") || line.length * charPx > arcLen + 1);
     if (!overflow || fontPx <= 10) break;
     fontPx = Math.round((fontPx - 0.5) * 10) / 10;
   }
@@ -240,12 +240,13 @@ export function wedgeCaptionLines(caption, opts = {}) {
   if (index < words.length && lines.length) {
     const last = lines[lines.length - 1];
     const room = maxChars - 1;
-    lines[lines.length - 1] = last.length >= room ? `${last.slice(0, room)}…` : `${last}…`;
+    lines[lines.length - 1] = last.length >= room ? `${last.slice(0, room)}.` : `${last}.`;
   }
   return lines;
 }
 
 function clip(text, maxChars) {
   if (text.length <= maxChars) return text;
-  return `${text.slice(0, Math.max(1, maxChars - 1))}…`;
+  return `${text.slice(0, Math.max(1, maxChars - 1))}.`;
 }
+
