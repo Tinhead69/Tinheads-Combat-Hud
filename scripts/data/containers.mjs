@@ -195,12 +195,20 @@ function groupSharedContents(entries) {
     equipment: t("Containers.Groups.Equipment"),
     weapons: t("Containers.Groups.Weapons"),
     tools: t("Containers.Groups.Tools"),
+    lootArt: t("Containers.Groups.LootArt"),
+    lootGear: t("Containers.Groups.LootGear"),
+    lootGems: t("Containers.Groups.LootGems"),
+    lootJunk: t("Containers.Groups.LootJunk"),
+    lootMaterials: t("Containers.Groups.LootMaterials"),
+    lootResources: t("Containers.Groups.LootResources"),
+    lootTrade: t("Containers.Groups.LootTrade"),
+    lootTreasure: t("Containers.Groups.LootTreasure"),
     containers: t("Containers.Groups.Containers"),
     other: t("Containers.Groups.Other")
   };
   const result = [];
   for (const [key, children] of groups) {
-    if (children.length < 2) {
+    if (children.length < 2 && !key.startsWith("loot")) {
       ungrouped.push(...children);
       continue;
     }
@@ -222,6 +230,20 @@ function groupSharedContents(entries) {
 function getContainerGroupId(entry) {
   if (entry.kind === "container") return "containers";
   const item = entry.item;
+  if (item?.type === "loot") {
+    const lootType = String(item.system?.type?.value ?? "").toLowerCase();
+    const lootGroups = {
+      art: "lootArt",
+      gear: "lootGear",
+      gem: "lootGems",
+      junk: "lootJunk",
+      material: "lootMaterials",
+      resource: "lootResources",
+      trade: "lootTrade",
+      treasure: "lootTreasure"
+    };
+    if (lootGroups[lootType]) return lootGroups[lootType];
+  }
   const useGroup = useItemGroupId(item);
   if (useGroup === "potion") return "potions";
   if (useGroup === "scroll") return "scrolls";
@@ -234,8 +256,7 @@ function getContainerGroupId(entry) {
 
 function isContainer(item) {
   return item?.type === "container"
-    || item?.system?.type?.value === "container"
-    || (item?.type === "loot" && !!item?.system?.container);
+    || item?.system?.type?.value === "container";
 }
 
 function isSharedContainer(item) {

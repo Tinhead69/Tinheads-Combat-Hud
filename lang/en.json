@@ -49,7 +49,7 @@
       "HelpCleanupFailed": "The skill check completed, but the Help effect could not be removed. Remove it from the actor's Effects tab.",
       "Ready": "Ready",
       "DashHint": "Gain extra movement equal to your speed until the end of this turn.",
-      "Hint": "Core combat action — announces in chat if no matching sheet item.",
+      "Hint": "Core combat action - announces in chat if no matching sheet item.",
       "FromSheet": "Uses the matching item or activity from the character sheet."
     },
     "CunningAction": {
@@ -82,7 +82,7 @@
       "Ability": "Ability",
       "Roll": "Roll",
       "DeathSave": "Death Saves",
-      "DeathSaveProgress": "Successes {success}/3 · Failures {failure}/3",
+      "DeathSaveProgress": "Successes {success}/3 � Failures {failure}/3",
       "Proficient": "Proficient",
       "Expertise": "Expertise",
       "SkillHint": "Roll this skill.",
@@ -117,7 +117,7 @@
       "Cancel": "Cancel",
       "Open": "Holding a Ready action",
       "Holding": "{actor} is holding {action}.",
-      "ExpiryHint": "Select targets and release the action when the trigger occurs. It expires at the start of this actor’s next turn.",
+      "ExpiryHint": "Select targets and release the action when the trigger occurs. It expires at the start of this actor's next turn.",
       "Release": "Release action",
       "Held": "Held",
       "Releasing": "Releasing",
@@ -150,6 +150,14 @@
         "Equipment": "Equipment",
         "Weapons": "Weapons",
         "Tools": "Tools",
+        "LootArt": "Art Objects",
+        "LootGear": "Gear",
+        "LootGems": "Gems",
+        "LootJunk": "Junk",
+        "LootMaterials": "Materials",
+        "LootResources": "Resources",
+        "LootTrade": "Trade Goods",
+        "LootTreasure": "Treasure",
         "Containers": "Containers",
         "Other": "Other Items"
       },
@@ -206,7 +214,7 @@
       "Duration": "Duration",
       "Damage": "Damage",
       "NoDescription": "No description.",
-      "EmDash": "—"
+      "EmDash": "-"
     },
     "Empty": {
       "NoEquippedWeapons": "No equipped weapons",
@@ -244,8 +252,9 @@
     "Proxy": {
       "SocketlibMissing": "Enable the socketlib module for proxy resolve (absent-player control). Owners and GMs can still resolve locally.",
       "Unauthorized": "You are not allowed to proxy that action.",
-      "RequestFailed": "Proxy request failed — is a GM connected?"
+      "RequestFailed": "Proxy request failed - is a GM connected?"
     },
     "DismissHint": "Esc or click outside to close"
   }
 }
+
